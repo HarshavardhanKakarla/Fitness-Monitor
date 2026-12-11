@@ -17,9 +17,8 @@ from fastapi import FastAPI, File, HTTPException, UploadFile, WebSocket, WebSock
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from tensorflow.keras.models import load_model
 
-from classifier import ExerciseClassifier
+from classifier import DEFAULT_SCALER_PATH, DEFAULT_TFLITE_PATH, ExerciseClassifier
 from feature_extractor import FeatureExtractor
 from form_analyzer import FormAnalyzer
 from pose_draw import draw_pose
@@ -45,9 +44,9 @@ class SaveSessionRequest(BaseModel):
 class WorkoutSession:
     """Isolated per-connection pose inference, rep counting, and form telemetry state."""
 
-    def __init__(self, model, scaler, target_reps: int = 20):
+    def __init__(self, tflite_bytes: bytes, scaler, target_reps: int = 20):
         self.extractor = FeatureExtractor()
-        self.classifier = ExerciseClassifier(model=model, scaler=scaler)
+        self.classifier = ExerciseClassifier(tflite_bytes=tflite_bytes, scaler=scaler)
         self.counter = RepCounter()
         self.analyzer = FormAnalyzer()
         self.pose = mp.solutions.pose.Pose(
@@ -141,8 +140,9 @@ class WorkoutSession:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.model = load_model("model/exercise_model.h5", compile=False)
-    app.state.scaler = joblib.load("model/scaler.pkl")
+    with open(DEFAULT_TFLITE_PATH, "rb") as f:
+        app.state.tflite_bytes = f.read()
+    app.state.scaler = joblib.load(DEFAULT_SCALER_PATH)
     app.state.uploads = {}
     try:
         yield
@@ -224,7 +224,7 @@ async def export_sessions():
 @app.websocket("/ws/stream")
 async def stream_webcam_ws(websocket: WebSocket, target_reps: int = 20):
     await websocket.accept()
-    session = WorkoutSession(app.state.model, app.state.scaler, target_reps=target_reps)
+    session = WorkoutSession(app.state.tflite_bytes, app.state.scaler, target_reps=target_reps)
     try:
         while True:
             msg = await websocket.receive()
@@ -255,7 +255,7 @@ async def stream_upload_ws(websocket: WebSocket, upload_id: str, target_reps: in
         await websocket.close()
         return
 
-    session = WorkoutSession(app.state.model, app.state.scaler, target_reps=target_reps)
+    session = WorkoutSession(app.state.tflite_bytes, app.state.scaler, target_reps=target_reps)
     cap = cv2.VideoCapture(video_path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
     frame_delay = 1.0 / min(max(fps, 15.0), 30.0)

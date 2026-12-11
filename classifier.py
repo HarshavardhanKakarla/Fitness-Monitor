@@ -1,16 +1,32 @@
-import numpy as np
-import joblib
-from tensorflow.keras.models import load_model
+"""TFLite-backed exercise sequence classifier with motion/angle guards and smoothing."""
+
 from collections import deque
+import joblib
+import numpy as np
+
+try:
+    from tflite_runtime.interpreter import Interpreter as TFLiteInterpreter
+except ImportError:
+    import tensorflow as tf
+    TFLiteInterpreter = tf.lite.Interpreter
 
 LABELS = ["squat", "pushup", "pullup", "idle"]
+DEFAULT_TFLITE_PATH = "model/exercise_model.tflite"
+DEFAULT_SCALER_PATH = "model/scaler.pkl"
 
 
 class ExerciseClassifier:
-    def __init__(self, model=None, scaler=None):
-        self.model = model if model is not None else load_model("model/exercise_model.h5", compile=False)
-        self.scaler = scaler if scaler is not None else joblib.load("model/scaler.pkl")
+    def __init__(self, tflite_bytes: bytes | None = None, scaler=None):
+        if tflite_bytes is None:
+            with open(DEFAULT_TFLITE_PATH, "rb") as f:
+                tflite_bytes = f.read()
 
+        self.interpreter = TFLiteInterpreter(model_content=tflite_bytes)
+        self.interpreter.allocate_tensors()
+        self._input_details = self.interpreter.get_input_details()[0]
+        self._output_details = self.interpreter.get_output_details()[0]
+
+        self.scaler = scaler if scaler is not None else joblib.load(DEFAULT_SCALER_PATH)
         self.seq = []
         self.window = deque(maxlen=12)
 
@@ -20,8 +36,6 @@ class ExerciseClassifier:
         self.window.clear()
 
     def predict(self, f):
-
-        # ---------- BUILD SEQUENCE ----------
         self.seq.append(f)
 
         if len(self.seq) < 30:
@@ -30,56 +44,42 @@ class ExerciseClassifier:
         if len(self.seq) > 30:
             self.seq.pop(0)
 
-        # ---------- PREPROCESS ----------
         seq = np.array(self.seq)
         seq = self.scaler.transform(seq)
-        seq = np.expand_dims(seq, axis=0)
+        seq = np.expand_dims(seq, axis=0).astype(np.float32)
 
-        # ---------- MODEL PREDICTION ----------
-        pred = self.model.predict(seq, verbose=0)[0]
-        cls = np.argmax(pred)
-        conf = pred[cls]
+        self.interpreter.set_tensor(self._input_details["index"], seq)
+        self.interpreter.invoke()
+        pred = self.interpreter.get_tensor(self._output_details["index"])[0]
 
+        cls = int(np.argmax(pred))
+        conf = float(pred[cls])
         label = LABELS[cls]
 
-        # =====================================================
-        # 🔥 INTELLIGENT POST-FILTERING (KEY FIX)
-        # =====================================================
-
-        # ---------- MOTION GATE ----------
-        # Squat requires movement → prevent idle misclassification
+        # Motion gate: prevent idle misclassification on squat
         if label == "squat":
-            motion_energy = f[-2]   # index of motion_energy
-
+            motion_energy = f[-2]
             if motion_energy < 0.01:
                 return "idle", conf
 
-        # ---------- KNEE GUARD ----------
-        # Fully straight leg ≠ squat
+        # Knee guard: fully straight leg is not a squat
         if label == "squat":
-            knee = f[-4]   # knee_mean
-
+            knee = f[-4]
             if knee > 0.85:
                 return "idle", conf
-            
-        #--- PUSHUP FIX -----#
-        if label == "pushup":
-            motion_energy = f[-2]   # index of motion_energy
 
+        # Motion gate for pushup
+        if label == "pushup":
+            motion_energy = f[-2]
             if motion_energy < 0.005:
                 return "idle", conf
 
-        # =====================================================
-        # ---------- TEMPORAL SMOOTHING ----------
-        # =====================================================
+        # Temporal smoothing (weighted voting)
         self.window.append(cls)
-        # weighted voting (recent frames matter more)
         weights = np.arange(1, len(self.window) + 1)
         scores = {}
-
         for i, c in enumerate(self.window):
             scores[c] = scores.get(c, 0) + weights[i]
 
         final_cls = max(scores, key=scores.get)
-
         return LABELS[final_cls], conf

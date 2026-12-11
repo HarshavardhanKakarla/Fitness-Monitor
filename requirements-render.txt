@@ -1,0 +1,11 @@
+numpy==1.23.5
+pandas==1.5.3
+scikit-learn==1.3.2
+joblib
+tflite-runtime==2.14.0
+mediapipe==0.10.20
+opencv-python-headless==4.8.1.78
+fastapi
+uvicorn[standard]
+python-multipart
+
