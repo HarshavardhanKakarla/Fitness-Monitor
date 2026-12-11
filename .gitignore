@@ -1,0 +1,17 @@
+minorenv/
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.vscode/
+
+# Local datasets, databases, and workout records
+*.npy
+*.csv
+*.mp4
+*.mov
+*.avi
+data/
+
+# Root-level scratch model (keep model/ tracked for Render deployment)
+/exercise_model.h5

@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: gym-analyse
+    runtime: docker
+    plan: standard
+    healthCheckPath: /api/health
+    envVars:
+      - key: GYM_DB_PATH
+        value: /app/data/gym_analyse.db
+    disk:
+      name: gym-data
+      mountPath: /app/data
+      sizeGB: 1
+

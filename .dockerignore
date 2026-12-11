@@ -1,0 +1,13 @@
+minorenv/
+.venv/
+__pycache__/
+*.pyc
+.git/
+.vscode/
+screenshots/
+*.npy
+*.mp4
+*.mov
+*.avi
+data/
+

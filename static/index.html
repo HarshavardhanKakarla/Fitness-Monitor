@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gym Analyse | AI Form &amp; Rep Telemetry</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Navigation Header -->
+    <header class="brand-header">
+      <div class="brand-left">
+        <div class="brand-mark">GA</div>
+        <div>
+          <h1 class="brand-title">Gym Analyse</h1>
+          <p class="brand-subtitle">Real-time Pose Classification, Rep Counting &amp; Form Telemetry</p>
+        </div>
+      </div>
+      <div class="header-right">
+        <nav class="nav-tabs" aria-label="Primary">
+          <button class="nav-tab active" data-tab="session">Live Cockpit</button>
+          <button class="nav-tab" data-tab="analytics">Analytics &amp; History</button>
+        </nav>
+        <span id="status-pill" class="status-pill pill-idle">
+          <span class="status-dot"></span>
+          <span id="status-text">Standby</span>
+        </span>
+      </div>
+    </header>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- LIVE COCKPIT VIEW -->
+    <main id="tab-session" class="tab-panel active">
+      <section class="control-bar">
+        <div class="segmented" role="group" aria-label="Input Source">
+          <button id="src-webcam" class="seg-btn active" data-source="webcam">Live Webcam</button>
+          <button id="src-upload" class="seg-btn" data-source="upload">Upload Video</button>
+        </div>
+
+        <div id="upload-wrap" class="upload-wrap hidden">
+          <label for="video-file" class="btn btn-secondary file-label">
+            <span id="upload-label">Choose Video (.mp4 / .mov)</span>
+          </label>
+          <input id="video-file" type="file" accept=".mp4,.mov,.avi,.mkv" hidden />
+        </div>
+
+        <div class="goal-input-wrap">
+          <label for="target-reps">Target Reps</label>
+          <input id="target-reps" type="number" min="0" max="500" step="5" value="20" />
+        </div>
+
+        <div class="control-actions">
+          <button id="btn-start" class="btn btn-primary">Start Session</button>
+          <button id="btn-stop" class="btn btn-danger hidden">Finish Session</button>
+          <button id="btn-reset" class="btn btn-secondary">Reset</button>
+        </div>
+      </section>
+
+      <section class="cockpit-grid">
+        <!-- Video Stage -->
+        <div class="video-stage card">
+          <img id="video-stream" class="video-feed hidden" alt="Live pose analysis feed" />
+          <div id="video-placeholder" class="video-placeholder">
+            <div class="placeholder-icon">CAM</div>
+            <h3>Camera Feed Standby</h3>
+            <p>Select <strong>Live Webcam</strong> or <strong>Upload Video</strong>, then press <strong>Start Session</strong>.</p>
+          </div>
+        </div>
+
+        <!-- Telemetry Column -->
+        <aside class="telemetry-col">
+          <div class="card kpi-card">
+            <div class="card-label">Detected Exercise</div>
+            <div class="exercise-row">
+              <div id="detected-exercise" class="card-value">IDLE</div>
+              <div id="confidence-pct" class="conf-badge">0%</div>
+            </div>
+            <div class="progress-track">
+              <div id="confidence-bar" class="progress-fill" style="width: 0%;"></div>
+            </div>
+          </div>
+
+          <div class="rep-grid">
+            <div id="tile-squat" class="rep-tile">
+              <div class="rep-name">Squats</div>
+              <div id="rep-squat" class="rep-count">0</div>
+            </div>
+            <div id="tile-pushup" class="rep-tile">
+              <div class="rep-name">Pushups</div>
+              <div id="rep-pushup" class="rep-count">0</div>
+            </div>
+            <div id="tile-pullup" class="rep-tile">
+              <div class="rep-name">Pullups</div>
+              <div id="rep-pullup" class="rep-count">0</div>
+            </div>
+          </div>
+
+          <div id="cue-banner" class="cue-banner cue-neutral">
+            <strong>Status:</strong> <span id="cue-text">Ready — position yourself in frame</span>
+          </div>
+
+          <div class="mini-kpi-row">
+            <div class="card kpi-card">
+              <div class="card-label">Elapsed</div>
+              <div id="elapsed-time" class="card-value">0s</div>
+            </div>
+            <div class="card kpi-card">
+              <div class="card-label">Form Score</div>
+              <div id="form-score" class="card-value">100%</div>
+            </div>
+          </div>
+
+          <div id="goal-card" class="card kpi-card">
+            <div class="goal-header">
+              <span class="card-label">Session Goal</span>
+              <span id="goal-text" class="card-sub">0 / 20 reps</span>
+            </div>
+            <div class="progress-track">
+              <div id="goal-bar" class="progress-fill progress-cyan" style="width: 0%;"></div>
+            </div>
+          </div>
+        </aside>
+      </section>
+
+      <!-- Post-Session Summary -->
+      <section id="summary-panel" class="summary-panel card hidden">
+        <div class="summary-header">
+          <div>
+            <h2>Session Summary</h2>
+            <p class="card-sub">Review your performance before saving to workout history.</p>
+          </div>
+          <div class="summary-actions">
+            <button id="btn-save" class="btn btn-primary">Save Session</button>
+            <button id="btn-discard" class="btn btn-secondary">Discard</button>
+          </div>
+        </div>
+        <div class="summary-kpis">
+          <div class="summary-stat">
+            <span class="card-label">Duration</span>
+            <strong id="sum-duration">0s</strong>
+          </div>
+          <div class="summary-stat">
+            <span class="card-label">Total Reps</span>
+            <strong id="sum-reps">0</strong>
+          </div>
+          <div class="summary-stat">
+            <span class="card-label">Form Score</span>
+            <strong id="sum-score">100%</strong>
+          </div>
+          <div class="summary-stat">
+            <span class="card-label">Primary Movement</span>
+            <strong id="sum-dominant">Mixed</strong>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ANALYTICS & HISTORY VIEW -->
+    <main id="tab-analytics" class="tab-panel">
+      <section class="analytics-kpis">
+        <div class="card kpi-card">
+          <div class="card-label">Total Sessions</div>
+          <div id="ana-sessions" class="card-value">0</div>
+          <div class="card-sub">Saved workouts</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="card-label">Total Reps</div>
+          <div id="ana-reps" class="card-value">0</div>
+          <div class="card-sub">All exercises combined</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="card-label">Avg Duration</div>
+          <div id="ana-duration" class="card-value">0s</div>
+          <div class="card-sub">Per workout session</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="card-label">Avg Form Score</div>
+          <div id="ana-score" class="card-value">0%</div>
+          <div class="card-sub">Clean-rep ratio</div>
+        </div>
+      </section>
+
+      <section class="charts-grid">
+        <div class="card chart-card">
+          <h3>Repetition Trend by Session</h3>
+          <div class="chart-wrap">
+            <canvas id="trend-chart"></canvas>
+          </div>
+        </div>
+        <div class="card chart-card">
+          <h3>Total Reps by Exercise</h3>
+          <div class="chart-wrap">
+            <canvas id="breakdown-chart"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <section class="card history-card">
+        <div class="history-header">
+          <h3>Session History</h3>
+          <div class="history-actions">
+            <a href="/api/sessions/export" class="btn btn-secondary">Export CSV</a>
+            <button id="btn-clean-empty" class="btn btn-secondary hidden">Clean Empty Rows</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="history-table">
+            <thead>
+              <tr>
+                <th>Date &amp; Time</th>
+                <th>Duration</th>
+                <th>Squats</th>
+                <th>Pushups</th>
+                <th>Pullups</th>
+                <th>Total</th>
+                <th>Form Score</th>
+                <th>Primary</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
+
